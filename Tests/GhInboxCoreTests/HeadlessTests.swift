@@ -36,6 +36,24 @@ struct HeadlessTests {
     for s in queueSections { #expect(usage.contains(sections[s].key)) }
   }
 
+  @Test func anAllowListRefusalMakesTheReportIncomplete() async throws {
+    let body = FileManager.default.contents(atPath: recorded)!
+    let server = FakeGitHub { request in
+      if request.url.contains("/user/orgs") { return .json([["login": "acme"]]) }
+      if request.url.contains("/orgs/acme/") {
+        return .text(#"{"message": "the `acme` organization has an IP allow list enabled"}"#, status: 403)
+      }
+      return .reply(status: 200, headers: [:], body: body)
+    }
+    let (json, complete) = report(await loadOnce(server.github(), limit: 25), queue: 3)
+    #expect(!complete)
+    #expect(json["refused_organizations"] == ["acme"])
+    guard case .array(let queues) = json["queues"], case .array(let warnings) = queues[0]["warnings"] else {
+      throw Failure("no warnings")
+    }
+    #expect(warnings.first?.string?.hasPrefix("acme's IP allow list blocks this network") == true)
+  }
+
   @Test func reportsEachQueueOnceWithChecksAndCompleteness() async throws {
     let body = FileManager.default.contents(atPath: recorded)!
     let server = FakeGitHub { _ in .reply(status: 200, headers: [:], body: body) }

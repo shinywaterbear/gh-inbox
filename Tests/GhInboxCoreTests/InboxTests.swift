@@ -82,6 +82,7 @@ private func drain(
       if answers.indices.contains(index) { answers[index] = nil }
     case .checks(let ids): outcome = checks(ids)
     case .membership: outcome = member(.member)
+    case .access: outcome = .access(AccessFetch(refused: []))
     }
     if let outcome {
       inbox.finish(ticket, outcome, now: time)
@@ -195,10 +196,15 @@ private func withCheck(_ answer: Result<CheckState, GhError>) -> (Inbox, Item) {
   return (inbox, item)
 }
 
-/// A full refresh answering every section; check lookups are left queued.
+/// A full refresh answering every section and the access check; check
+/// lookups are left queued.
 private func refreshWithPending(_ inbox: inout Inbox, _ answers: [SectionFetch]) {
   inbox.refresh()
   while let ticket = inbox.nextJob() {
+    if ticket.job == .access {
+      inbox.finish(ticket, .access(AccessFetch(refused: [])), now: now)
+      continue
+    }
     guard case .section(let index, _) = ticket.job else {
       Issue.record("only sections expected")
       return
@@ -216,6 +222,7 @@ private func answerMembership(_ inbox: inout Inbox, _ membership: Membership) {
       return
     case .section: inbox.finish(ticket, .section(ok([])), now: now)
     case .checks(let ids): inbox.finish(ticket, noChecks(ids), now: now)
+    case .access: inbox.finish(ticket, .access(AccessFetch(refused: [])), now: now)
     }
   }
   Issue.record("the membership check is queued")
@@ -783,5 +790,81 @@ struct CheckStateTests {
     let (inbox, item) = withCheck(passing("h9"))
     #expect(inbox.check(item) == .failed(.otherCommit))
     #expect(inbox.checksPending.isEmpty, "nothing left to load")
+  }
+}
+
+private func access(_ refused: [String]?) -> Outcome { .access(AccessFetch(refused: refused)) }
+
+/// Answers each job but the access check, which it returns unanswered.
+private func untilAccess(_ inbox: inout Inbox, as identity: Identity = me()) -> Ticket? {
+  var found: Ticket?
+  while let ticket = inbox.nextJob() {
+    switch ticket.job {
+    case .access: found = ticket
+    case .section:
+      inbox.finish(
+        ticket, .section(SectionFetch(identity: identity, page: ok([]).page, warnings: [])), now: now)
+    case .checks(let ids): inbox.finish(ticket, noChecks(ids), now: now)
+    case .membership: inbox.finish(ticket, member(.member), now: now)
+    }
+  }
+  return found
+}
+
+struct AccessCheckTests {
+  @Test func everyRoundChecksAccessOnce() {
+    var inbox = Inbox()
+    inbox.refresh()
+    let first = untilAccess(&inbox)
+    #expect(first != nil)
+    #expect(inbox.anyBusy)
+    inbox.refresh()
+    let second = untilAccess(&inbox)
+    #expect(second == nil, "not twice while one runs")
+    inbox.finish(first!, access([]), now: now)
+    #expect(!inbox.anyBusy)
+    inbox.refresh()
+    let third = untilAccess(&inbox)
+    #expect(third != nil)
+  }
+
+  @Test func aFailedCheckKeepsTheLastAnswer() {
+    var inbox = Inbox()
+    for (answer, refused) in [(["acme"], ["acme"]), (nil, ["acme"]), ([], [])] as [([String]?, [String])] {
+      inbox.refresh()
+      inbox.finish(untilAccess(&inbox)!, access(answer), now: now)
+      #expect(inbox.refused == refused)
+    }
+  }
+
+  @Test func aProbeThatProvesNothingKeepsThatOrganizationsAnswer() {
+    var inbox = Inbox()
+    let steps: [(AccessFetch, [String])] = [
+      (AccessFetch(refused: ["acme", "beta"]), ["acme", "beta"]),
+      (AccessFetch(refused: [], unknown: ["acme"]), ["acme"]),
+      (AccessFetch(refused: [], unknown: ["gamma"]), []),
+      (AccessFetch(refused: []), []),
+    ]
+    for (fetch, refused) in steps {
+      inbox.refresh()
+      inbox.finish(untilAccess(&inbox)!, .access(fetch), now: now)
+      #expect(inbox.refused == refused)
+    }
+  }
+
+  @Test func anotherAccountClearsTheRefusal() {
+    var inbox = Inbox()
+    inbox.refresh()
+    inbox.finish(untilAccess(&inbox)!, access(["acme"]), now: now)
+    inbox.refresh()
+    let held = inbox.nextJob()!
+    let asked = untilAccess(&inbox)!
+    #expect(inbox.refused == ["acme"])
+    let theirs = SectionFetch(identity: someoneElse(), page: ok([]).page, warnings: [])
+    let switched = inbox.finish(held, .section(theirs), now: now)
+    #expect(switched)
+    #expect(inbox.refused.isEmpty)
+    inbox.finish(asked, access(["acme"]), now: now)
+    #expect(inbox.refused.isEmpty, "asked before the switch, so dropped")
   }
 }

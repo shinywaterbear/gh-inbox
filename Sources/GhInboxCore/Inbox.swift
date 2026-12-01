@@ -58,6 +58,8 @@ public enum Job: Sendable, Equatable {
   case section(index: Int, size: Int)
   case checks(ids: [String])
   case membership
+  /// Which organizations' IP allow lists refuse this network.
+  case access
 }
 
 /// A started job, handed back with its outcome.
@@ -72,12 +74,16 @@ public enum Outcome: Sendable {
   case section(SectionFetch)
   case checks(ChecksFetch)
   case membership(MembershipFetch)
+  case access(AccessFetch)
 
   var identity: Identity? {
     switch self {
     case .section(let f): f.identity
     case .checks(let f): f.identity
     case .membership(let f): f.identity
+    // REST names no viewer; a reset on another account's answer drops it
+    // by epoch, or clears it.
+    case .access: nil
     }
   }
 }
@@ -90,6 +96,7 @@ extension GitHub {
       .section(await section(index, size: size, as: credential))
     case .checks(let ids): .checks(await checks(ids, as: credential))
     case .membership: .membership(await membership(as: credential))
+    case .access: .access(await access(as: credential))
     }
   }
 }
@@ -101,6 +108,7 @@ extension Outcome {
     case .section: .section(SectionFetch(identity: nil, page: .failure(error), warnings: []))
     case .checks(let ids): .checks(ChecksFetch(identity: nil, results: ids.map { ($0, .failure(error)) }))
     case .membership: .membership(MembershipFetch(identity: nil, membership: .unknown))
+    case .access: .access(AccessFetch(refused: nil))
     }
   }
 }
@@ -194,6 +202,12 @@ public struct Inbox: Sendable {
   /// The section each item's row is in, by URL (`placeRows`).
   var placed: [String: Int] = [:]
   var membership = MembershipCheck.due
+  /// The access check is due this round, or running.
+  var accessDue = false
+  var accessRunning = false
+  /// Organizations whose IP allow list refused this network at the latest
+  /// probe that answered for them.
+  public internal(set) var refused: [String] = []
   /// Rows from both personal and organization repos have loaded.
   var mixedOwners = false
   var epoch: UInt64 = 0
@@ -214,6 +228,7 @@ public struct Inbox: Sendable {
   @discardableResult
   public mutating func refresh() -> Int {
     round += 1
+    if !accessRunning { accessDue = true }
     var queued = 0
     for index in sections.indices where !sections[index].busy {
       queueSection(index, size: sections[index].size)
@@ -266,6 +281,9 @@ public struct Inbox: Sendable {
     } else if membership == .due {
       membership = .asked
       (job, jobRound) = (.membership, round)
+    } else if accessDue {
+      (accessDue, accessRunning) = (false, true)
+      (job, jobRound) = (.access, round)
     } else if !checksQueued.isEmpty {
       let n = min(checksQueued.count, checkBatch)
       job = .checks(ids: Array(checksQueued.prefix(n)))
@@ -279,7 +297,7 @@ public struct Inbox: Sendable {
   }
 
   public var anyBusy: Bool {
-    running > 0 || !sectionsQueued.isEmpty || !checksQueued.isEmpty || membership == .due
+    running > 0 || !sectionsQueued.isEmpty || !checksQueued.isEmpty || membership == .due || accessDue
   }
 
   /// Applies a finished job. Returns true when it revealed a different
@@ -310,6 +328,11 @@ public struct Inbox: Sendable {
       if sections[index].expanding && !sections[index].busy { expand(index) }
     case (.membership, .membership(let fetch)):
       membership = .answered(fetch.membership)
+    case (.access, .access(let fetch)):
+      accessRunning = false
+      if let fresh = fetch.refused {
+        refused = fresh + refused.filter { fetch.unknown.contains($0) && !fresh.contains($0) }
+      }
     case (.checks, .checks(let fetch)):
       applyChecks(fetch)
     default:

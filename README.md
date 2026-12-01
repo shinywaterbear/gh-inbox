@@ -107,6 +107,9 @@ re-requested of you reads `pushed-since-your-review`, `requested`), `draft`, `re
 `changes_requested`, `review_required` or null), `checks` (`passing`,
 `failing`, `pending`, `none`, `unknown`, or null for an issue), `route`
 (how a review reached you, when known) and `updated_at`.
+`refused_organizations` names each organization whose IP allow list
+blocked this network; their items are missing, every queue's `warnings`
+says so, and the run exits 1.
 
 It exits 1 when any queue failed to load (the JSON still holds the rest and
 each failure's reason) and 2 for a usage error.
@@ -183,3 +186,9 @@ and [CLI authentication guide](https://cli.github.com/manual/gh_auth_login).
 Unlike `gh`, gh-inbox's requests use the macOS network settings: they go
 through the system proxy, not `HTTPS_PROXY` or `NO_PROXY`, and trust the
 certificates in your keychain, not `SSL_CERT_FILE`.
+
+An organization with an IP allow list hides its items from search, without
+an error, when you're off its network. So each refresh also asks GitHub's
+REST API for your organizations and makes one small request into each;
+one its allow list refuses gets a banner above every queue saying to
+connect to its VPN.

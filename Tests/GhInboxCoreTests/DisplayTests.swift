@@ -18,6 +18,8 @@ private func loaded(_ answers: [SectionFetch]) -> Inbox {
         now: .now)
     case .membership:
       inbox.finish(ticket, .membership(MembershipFetch(identity: identity, membership: .member)), now: .now)
+    case .access:
+      inbox.finish(ticket, .access(AccessFetch(refused: [])), now: .now)
     }
   }
   return inbox
@@ -311,6 +313,25 @@ struct DisplayTests {
     var inbox = loaded([ok([pr("a", "h")]), ok([]), ok([]), ok([]), ok([])])
     inbox.ownerFilter = .personal
     #expect(!nothingOpen(inbox))
+  }
+
+  @Test func anAllowListRefusalIsTheFirstBannerOfEveryQueue() {
+    var inbox = loaded([ok([]), ok([]), ok([]), ok([]), ok([])])
+    #expect(nothingOpen(inbox))
+    inbox.refused = ["acme"]
+    #expect(!nothingOpen(inbox), "its items are missing, not absent")
+    for queue in queueSections {
+      #expect(
+        banners(inbox, queue: queue, now: at()).first
+          == Notice(
+            text:
+              "acme's IP allow list blocks this network, so its PRs and issues are missing. Turn on your VPN, then refresh.",
+            tone: .error))
+    }
+    #expect(
+      refusedText(["a", "b", "c"])
+        == "a, b and c: their IP allow lists block this network, so their PRs and issues are missing. Turn on your VPN, then refresh."
+    )
   }
 
   @Test func aHeadingShowsARetryAsLoadingNotFailed() {

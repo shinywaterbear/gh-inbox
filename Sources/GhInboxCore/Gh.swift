@@ -187,6 +187,39 @@ extension GitHub {
   }
 }
 
+/// Organizations listed past this are not probed.
+let accessMax = 100
+
+extension GitHub {
+  /// The viewer's organizations by REST, which lists one whose IP allow
+  /// list refuses this network, then one request into each, which that
+  /// list refuses. One at a time, so the round's `concurrency` holds.
+  func access(as credential: Credential) async -> AccessFetch {
+    guard case .success(let reply) = await rest("user/orgs?per_page=\(accessMax)", as: credential),
+      reply.success, let orgs = try? JSONDecoder().decode([Org].self, from: reply.body)
+    else { return AccessFetch(refused: nil) }
+    var fetch = AccessFetch(refused: [])
+    for org in orgs {
+      switch await rest("orgs/\(encode(org.login))/repos?per_page=1", as: credential) {
+      case .success(let reply) where reply.success: break
+      case .success(let reply):
+        switch reply.failure {
+        case .ipRestricted: fetch.refused?.append(org.login)
+        case .server, .rateLimited: fetch.unknown.append(org.login)
+        case _ where reply.status >= 500: fetch.unknown.append(org.login)
+        default: break
+        }
+      case .failure: fetch.unknown.append(org.login)
+      }
+    }
+    return fetch
+  }
+
+  private struct Org: Decodable {
+    var login: String
+  }
+}
+
 /// `https://ghe.example.com/login` -> `ghe.example.com`.
 func host(_ profileURL: String) -> String {
   let rest = profileURL.range(of: "://").map { profileURL[$0.upperBound...] } ?? Substring(profileURL)

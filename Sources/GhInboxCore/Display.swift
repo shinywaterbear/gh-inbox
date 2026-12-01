@@ -419,9 +419,10 @@ public func headingMark(_ section: SectionView, shown: Int) -> HeadingMark {
 /// or cut off. Unfiltered: an owner tab showing nothing doesn't mean nothing
 /// is open.
 public func nothingOpen(_ inbox: Inbox) -> Bool {
-  inbox.sections.allSatisfy {
-    $0.loaded && $0.error == nil && $0.warnings.isEmpty && !$0.truncated && $0.items.isEmpty
-  }
+  inbox.refused.isEmpty
+    && inbox.sections.allSatisfy {
+      $0.loaded && $0.error == nil && $0.warnings.isEmpty && !$0.truncated && $0.items.isEmpty
+    }
 }
 
 public struct Header: Sendable, Equatable {
@@ -470,6 +471,7 @@ public func header(_ inbox: Inbox, now: Now) -> Header {
 /// (`notices`); long ones show in full on hover.
 public func banners(_ inbox: Inbox, queue: Int? = nil, now: Now) -> [Notice] {
   var result: [Notice] = []
+  if let text = refusedText(inbox.refused) { result.append(Notice(text: text, tone: .error)) }
   if let error = inbox.commonError {
     let age = inbox.updated.map { " Showing results from \(ago($0, now.instant))." } ?? ""
     result.append(Notice(text: "Couldn't refresh: \(error.described)\(age)", tone: .error))
@@ -480,6 +482,17 @@ public func banners(_ inbox: Inbox, queue: Int? = nil, now: Now) -> [Notice] {
   }
   if let queue { result += notices(inbox, queue: queue, now: now) }
   return result
+}
+
+/// Why every queue lacks the items of organizations whose IP allow list
+/// refused this network; GitHub's search drops them without an error.
+public func refusedText(_ orgs: [String]) -> String? {
+  guard !orgs.isEmpty else { return nil }
+  let names = orgs.count == 1 ? orgs[0] : orgs.dropLast().joined(separator: ", ") + " and " + orgs.last!
+  let (lists, whose) =
+    orgs.count == 1 ? ("'s IP allow list blocks", "its") : (": their IP allow lists block", "their")
+  return
+    "\(names)\(lists) this network, so \(whose) PRs and issues are missing. Turn on your VPN, then refresh."
 }
 
 /// The update's banners, above every other: how far behind, an update

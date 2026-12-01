@@ -31,6 +31,15 @@ func endpoint(host: String) -> URL? {
   return URL(string: "https://\(host)/api/graphql")
 }
 
+/// A REST path under the same API host; Enterprise Server serves it under
+/// `/api/v3`.
+func restEndpoint(host: String, path: String) -> URL? {
+  let host = host.lowercased()
+  if host == "github.com" { return URL(string: "https://api.github.com/\(path)") }
+  if host.hasSuffix(".ghe.com") { return URL(string: "https://api.\(host)/\(path)") }
+  return URL(string: "https://\(host)/api/v3/\(path)")
+}
+
 /// A finished HTTP exchange.
 struct Reply: Sendable {
   var status: Int
@@ -100,6 +109,18 @@ public struct GitHub: Sendable {
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("gh-inbox", forHTTPHeaderField: "User-Agent")
     request.httpBody = try? JSONEncoder().encode(["query": query])
+    return await send(request)
+  }
+
+  /// One REST GET. The token goes only into the Authorization header.
+  func rest(_ path: String, as credential: Credential) async -> Result<Reply, GhError> {
+    guard let url = restEndpoint(host: credential.host, path: path) else {
+      return .failure(.github("not a GitHub host: \(credential.host)"))
+    }
+    var request = URLRequest(url: url)
+    request.setValue("bearer \(credential.token)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    request.setValue("gh-inbox", forHTTPHeaderField: "User-Agent")
     return await send(request)
   }
 

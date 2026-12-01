@@ -119,7 +119,8 @@ public func report(_ inbox: Inbox, queue: Int?) -> (json: JSON, complete: Bool) 
     inbox.sections[s].error ?? (inbox.sections[s].loaded ? nil : GhError.cancelled)
   }
   let needed = queue.map { Array(0...members($0).last!) } ?? Array(sections.indices)
-  let complete = needed.allSatisfy { failure($0) == nil }
+  let complete = needed.allSatisfy { failure($0) == nil } && inbox.refused.isEmpty
+  let refused = refusedText(inbox.refused).map { [$0] } ?? []
   let queues: [JSON] = listed.map { q in
     let parts = members(q)
     // Names the search a message is about, where the queue has several.
@@ -159,7 +160,7 @@ public func report(_ inbox: Inbox, queue: Int?) -> (json: JSON, complete: Bool) 
       "name": .string(sections[q].name),
       "loaded": .bool(loaded),
       "error": error.map { .string($0) } ?? .null,
-      "warnings": .array((earlier + warnings).map { .string($0) }),
+      "warnings": .array((refused + earlier + warnings).map { .string($0) }),
       "matched": loaded ? .int(parts.map { inbox.sections[$0].matched }.reduce(0, +)) : nil,
       "truncated": .bool(parts.contains { inbox.sections[$0].truncated }),
       "searches": .array(searches),
@@ -169,6 +170,7 @@ public func report(_ inbox: Inbox, queue: Int?) -> (json: JSON, complete: Bool) 
   let json: JSON = [
     "login": inbox.identity.map { .string($0.login) } ?? .null,
     "host": .string(host),
+    "refused_organizations": .array(inbox.refused.map { .string($0) }),
     "queues": .array(queues),
   ]
   return (json, complete)

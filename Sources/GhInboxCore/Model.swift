@@ -131,6 +131,17 @@ public struct MembershipFetch: Sendable {
   public var membership: Membership
 }
 
+/// Organizations whose IP allow list refuses this network. GitHub's search
+/// leaves their items out without an error, so only a REST call to each
+/// organization tells.
+public struct AccessFetch: Sendable {
+  /// nil when the organizations couldn't be listed.
+  public var refused: [String]?
+  /// Organizations whose probe proved nothing, as on a 502 or a timeout;
+  /// each keeps its last answer.
+  public var unknown: [String] = []
+}
+
 public struct ChecksFetch: Sendable {
   public var identity: Identity?
   /// One entry per requested id, in request order.

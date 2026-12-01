@@ -902,3 +902,73 @@ struct MembershipTests {
     #expect(try #require(server.received.first).query.contains("organizations(first: 1) { totalCount }"))
   }
 }
+
+private let ipRefusal = """
+  {"message": "Although you appear to have the correct authorization credentials, the `acme` \
+  organization has an IP allow list enabled, and your IP address is not permitted to access this \
+  resource.", "status": "403"}
+  """
+
+struct AccessTests {
+  @Test func anOrganizationWhoseAllowListRefusesThisNetworkIsNamed() async throws {
+    let server = FakeGitHub { request in
+      if request.url.hasSuffix("/user/orgs?per_page=100") {
+        return .json([["login": "acme"], ["login": "open-co"]])
+      }
+      if request.url.contains("/orgs/acme/") { return .text(ipRefusal, status: 403) }
+      return .json([["name": "repo"]])
+    }
+    let fetch = await server.github().access(as: server.credential)
+    #expect(fetch.refused == ["acme"])
+    #expect(server.received.map(\.method) == ["GET", "GET", "GET"])
+    #expect(server.received.allSatisfy { $0.authorization == "bearer \(server.token)" })
+    #expect(try #require(server.received.last).url == "https://api.github.com/orgs/open-co/repos?per_page=1")
+  }
+
+  @Test func otherRefusalsAreNotTheAllowList() async {
+    let server = FakeGitHub { request in
+      request.url.contains("/user/orgs")
+        ? .json([["login": "sso-co"]])
+        : .text(#"{"message": "Resource protected by SAML enforcement"}"#, status: 403)
+    }
+    #expect(await server.github().access(as: server.credential).refused == [])
+  }
+
+  @Test func aProbeThatProvesNothingIsUnknown() async {
+    let server = FakeGitHub { request in
+      if request.url.contains("/user/orgs") {
+        return .json([["login": "down"], ["login": "slow"], ["login": "busy"], ["login": "acme"]])
+      }
+      if request.url.contains("/orgs/down/") { return .text("", status: 502) }
+      if request.url.contains("/orgs/slow/") { return .fail(.timedOut) }
+      if request.url.contains("/orgs/busy/") {
+        return .text(#"{"message": "API rate limit exceeded"}"#, status: 403)
+      }
+      return .text(ipRefusal, status: 403)
+    }
+    let fetch = await server.github().access(as: server.credential)
+    #expect(fetch.refused == ["acme"])
+    #expect(fetch.unknown == ["down", "slow", "busy"])
+  }
+
+  @Test func anUnlistableAccountIsUnknown() async {
+    let down = answering(.text("", status: 502))
+    #expect(await down.github().access(as: down.credential).refused == nil)
+    let server = answering(.text(#"{"message": "Bad credentials"}"#, status: 401))
+    #expect(await server.github().access(as: server.credential).refused == nil)
+    let odd = responding(["not": "a list"])
+    #expect(await odd.github().access(as: odd.credential).refused == nil)
+  }
+
+  @Test func restFollowsGhsHostRule() {
+    #expect(
+      restEndpoint(host: "github.com", path: "user/orgs")?.absoluteString
+        == "https://api.github.com/user/orgs")
+    #expect(
+      restEndpoint(host: "acme.ghe.com", path: "user/orgs")?.absoluteString
+        == "https://api.acme.ghe.com/user/orgs")
+    #expect(
+      restEndpoint(host: "ghe.example.com", path: "user/orgs")?.absoluteString
+        == "https://ghe.example.com/api/v3/user/orgs")
+  }
+}
