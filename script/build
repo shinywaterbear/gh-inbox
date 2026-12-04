@@ -30,6 +30,14 @@ if [ "$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" = "$root" ]; then
 	kind=git
 fi
 
+# swiftly's `swift` won't run until the toolchain .swift-version pins is installed.
+swift_bin="$(command -v swift 2>/dev/null || true)"
+swiftly_bin="$(command -v swiftly 2>/dev/null || true)"
+if [ -f "$root/.swift-version" ] && [ -n "$swift_bin" ] && [ -n "$swiftly_bin" ] &&
+	[ "$(dirname "$swift_bin")" = "$(dirname "$swiftly_bin")" ]; then
+	swiftly install --assume-yes
+fi
+
 swift build -c release --product gh-inbox
 binary="$(swift build -c release --show-bin-path)/gh-inbox"
 target="$root/dist/GhInbox.app"

@@ -286,6 +286,7 @@ private func status(
     let copy = updateConfirmation(
       status(.behind(1), kind: .copy, directory: "/a/gh-inbox-main"))
     #expect(copy?.contains("a new folder in /a, leaving /a/gh-inbox-main as it is") == true)
+    #expect(copy?.contains("swiftly") == true)
   }
 
   @MainActor @Test func anUpdateRunsThePlanForTheSourceAndTheLatestSync() async throws {

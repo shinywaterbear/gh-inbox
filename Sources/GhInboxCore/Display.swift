@@ -528,15 +528,18 @@ public func updateBanners(_ status: UpdateStatus?) -> [Notice] {
 /// there's nothing a click can update.
 public func updateConfirmation(_ status: UpdateStatus) -> String? {
   guard let directory = status.directory else { return nil }
+  let swiftlyNote =
+    " If swiftly manages Swift here, the build first installs the Swift version the source pins, which can be a large download."
   switch status.kind {
   case .git:
     return "This brings main in \(directory) up to date with github.com/\(status.repository) "
       + "(only if it can move straight forward), runs script/build there, and reopens gh-inbox from the new build."
+      + swiftlyNote
   case .copy:
     let parent = URL(fileURLWithPath: directory).deletingLastPathComponent().path
     return
       "This downloads the latest gh-inbox into a new folder in \(parent), leaving \(directory) as it is, "
-      + "runs script/build there, and reopens gh-inbox from the new build."
+      + "runs script/build there, and reopens gh-inbox from the new build." + swiftlyNote
   }
 }
 
