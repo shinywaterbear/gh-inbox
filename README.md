@@ -51,13 +51,20 @@ your token.
 
 ## Using it
 
-- The sidebar lists five queues: what's asked of you (PRs whose author
+- The sidebar lists six queues: what's asked of you (PRs whose author
   pushed since you reviewed them without approving, then review requests
   asked of you by name), those that came through your teams, your open
-  PRs, what's assigned to you, and what's left in repos you own. An item
-  shows once, in the first queue that has it. `cmd-1` to `cmd-5` pick a
-  queue; Tab, or the left and right arrows, move between the sidebar and
-  the list.
+  PRs, what's assigned to you, what's left in repos you own, and broken
+  builds. An item shows once, in the first queue that has it. `cmd-1` to
+  `cmd-6` pick a queue; Tab, or the left and right arrows, move between
+  the sidebar and the list.
+- Broken builds watches every repository one of your teams can write to
+  whose CODEOWNERS gives that team the whole repository: its last `*` rule
+  names `@org/team`. It lists a workflow whose newest run on the default
+  branch failed, a Dependabot PR that is stuck (a merge conflict, failing
+  checks, or open 14 days or more), and an open Dependabot alert no PR is
+  fixing, such as one whose security update failed. The repository list
+  is looked up once a day.
 - A long queue ends in "Load 25 more" and "Open on GitHub"; `cmd-l` and
   `shift-cmd-o` do the same from the keyboard.
 - Your open PRs are grouped: approved, changes requested, awaiting review,
@@ -100,12 +107,14 @@ An item shows once, in the first queue that has it, as in the window; with
 `--queue`, the earlier queues are still fetched to decide that, and one
 that fails is named in the queue's `warnings` and exits 1. Each item has
 its `url`, `repository`, `number`, `title`, `author`, `type`
-(`pull_request` or `issue`), `in_queues` (every queue it matched, the one it
+(`pull_request`, `issue`, or in `broken-builds` `workflow_run` or
+`security_alert`), `status` (the pill the window shows, such as `Merge
+conflict` or `Update failed`, or null), `in_queues` (every queue it matched, the one it
 shows in first), `parts` in `asked-of-me` (every part whose search returned
 it, the one it shows under first: a PR pushed since your review that's also
 re-requested of you reads `pushed-since-your-review`, `requested`), `draft`, `review` (`approved`,
 `changes_requested`, `review_required` or null), `checks` (`passing`,
-`failing`, `pending`, `none`, `unknown`, or null for an issue), `route`
+`failing`, `pending`, `none`, `unknown`, or null for an issue or alert), `route`
 (how a review reached you, when known) and `updated_at`.
 `refused_organizations` names each organization whose IP allow list
 blocked this network; their items are missing, every queue's `warnings`
@@ -179,7 +188,8 @@ authorization.
 
 `GH_TOKEN` or `GITHUB_TOKEN` overrides stored credentials and must be updated
 separately. Fine-grained tokens use repository access and permissions instead
-of these scopes. Limited tokens may omit repositories from search results
+of these scopes; Broken builds also needs "Dependabot alerts: read" to list
+alerts. Limited tokens may omit repositories from search results
 without an error. See GitHub's [scope reference](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
 and [CLI authentication guide](https://cli.github.com/manual/gh_auth_login).
 

@@ -2,6 +2,18 @@ public enum Checks: Sendable, Equatable {
   case passing, failing, pending
 }
 
+public enum Stuck: Sendable, Equatable {
+  case conflict, failingChecks
+  case stale(days: Int)
+}
+
+/// Why an open Dependabot alert has no fix PR.
+public enum Alert: Sendable, Equatable {
+  /// Dependabot tried and gave up, e.g. `security_update_not_possible`.
+  case updateFailed
+  case noFix
+}
+
 public enum Review: Sendable, Equatable {
   case approved, changesRequested, required
 }
@@ -63,6 +75,14 @@ public struct Item: Sendable, Equatable {
   /// Bumped by any activity: creation, comments, pushes, reviews, labels.
   public var updatedAt: String
   public var author: String
+  /// A failed GitHub Actions run (`Builds`): `number` is the run number and
+  /// `author` what triggered it.
+  public var isWorkflowRun = false
+  /// Why a Dependabot PR is stuck (`Builds`); nil for everything else.
+  public var stuck: Stuck? = nil
+  /// An open Dependabot alert with no open fix PR (`Builds`): `number` is the
+  /// alert number and `author` its severity.
+  public var alert: Alert? = nil
 
   public var owner: Substring {
     guard let slash = repository.nameWithOwner.firstIndex(of: "/") else { return "" }

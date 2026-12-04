@@ -230,7 +230,9 @@ private func item(_ inbox: Inbox, _ item: Item, parts: [Int]) -> JSON {
     "number": .int(item.number),
     "title": .string(item.title),
     "author": .string(item.author),
-    "type": item.isPullRequest ? "pull_request" : "issue",
+    "type": item.isWorkflowRun
+      ? "workflow_run" : item.alert != nil ? "security_alert" : item.isPullRequest ? "pull_request" : "issue",
+    "status": Kind(item).badge.map { .string($0) } ?? .null,
     "draft": .bool(item.isDraft),
     "review": review,
     "route": routeLabel(item.reviewRoute).map { .string($0) } ?? .null,

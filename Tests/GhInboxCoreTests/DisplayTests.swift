@@ -81,7 +81,7 @@ struct DisplayTests {
     }
     #expect(cut.note == "1 shown of 2 matches; 1 in other queues")
     #expect(cut.more == .none)
-    #expect(queues(inbox).map(\.count) == [1, 2, 0, 0, 0], "the sidebar counts GitHub's totals")
+    #expect(queues(inbox).map(\.count) == [1, 2, 0, 0, 0, 0], "the sidebar counts GitHub's totals")
   }
 
   /// Back to me is a part of Asked of me: each search under its own
@@ -387,6 +387,24 @@ struct DisplayTests {
     #expect(
       shown.first?.text.hasPrefix("Couldn't load checks for 1 PR: GitHub had a server error: 502.") == true
     )
+  }
+
+  @Test func jsonNamesRunsAndAlertsByType() throws {
+    let builds = sections.firstIndex { $0.source == .builds }!
+    var alert = pr("A_1", "h")
+    alert.isPullRequest = false
+    alert.head = nil
+    alert.alert = .updateFailed
+    var run = pr("RUN_1", "h")
+    run.isPullRequest = false
+    run.head = nil
+    run.isWorkflowRun = true
+    var answers = Array(repeating: ok([]), count: sections.count)
+    answers[builds] = ok([alert, run])
+    let json = report(loaded(answers), queue: builds).json["queues"][0]
+    #expect(json["key"] == "broken-builds")
+    #expect(json["items"][0]["type"] == "security_alert" && json["items"][0]["status"] == "Update failed")
+    #expect(json["items"][1]["type"] == "workflow_run" && json["items"][1]["checks"] == "failing")
   }
 
   @Test func kindsDotsAndRoutesReadAsBefore() {

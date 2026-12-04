@@ -57,6 +57,10 @@ private func answer(_ query: String, login: String) -> Answer {
     let empty: JSON = ["issueCount": 0, "pageInfo": ["hasNextPage": false], "nodes": []]
     return .json(["data": ["viewer": viewer, .init(stringLiteral: alias): empty]])
   }
+  // Broken builds: the viewer is on no teams.
+  if query.contains("userLogins:") {
+    return .json(["data": ["viewer": viewer, "memberships": ["organizations": ["nodes": []]]]])
+  }
   return .json(["data": ["viewer": viewer, "memberships": ["organizations": ["totalCount": 0]]]])
 }
 

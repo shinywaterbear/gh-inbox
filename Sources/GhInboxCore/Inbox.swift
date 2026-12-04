@@ -409,8 +409,9 @@ public struct Inbox: Sendable {
     }
   }
 
-  /// nil for issues.
+  /// nil for issues; failing for a workflow run.
   public func check(_ item: Item) -> CheckView? {
+    if item.isWorkflowRun { return .known(checks: .failing, stale: false) }
     guard let head = item.head else { return nil }
     let error = checkErrors[item.id]
     if let state = checks[item.id], state.head == head {

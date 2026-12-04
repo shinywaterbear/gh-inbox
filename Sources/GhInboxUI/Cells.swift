@@ -228,8 +228,14 @@ final class ItemCell: RowCell {
     setAccessibilityLabel(item.accessibilityLabel)
     check.show(item.dot)
     if old?.kind != item.kind || old?.showsBadge != item.showsBadge {
-      kindIcon.image = symbolImage(
-        item.kind == .issue ? "smallcircle.filled.circle" : "arrow.triangle.pull", size: 13)
+      let icon =
+        switch item.kind {
+        case .issue: "smallcircle.filled.circle"
+        case .workflowRun: "gearshape"
+        case .alert: "exclamationmark.shield"
+        case .draft, .approved, .changes, .pullRequest, .stuck: "arrow.triangle.pull"
+        }
+      kindIcon.image = symbolImage(icon, size: 13)
       // Everything listed is open; the check and the pill carry the color.
       kindIcon.contentTintColor = item.kind == .draft ? .tertiaryLabelColor : .secondaryLabelColor
       title.textColor = item.kind == .draft ? .secondaryLabelColor : .labelColor
