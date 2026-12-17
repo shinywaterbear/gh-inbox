@@ -38,7 +38,17 @@ if [ -f "$root/.swift-version" ] && [ -n "$swift_bin" ] && [ -n "$swiftly_bin" ]
 	swiftly install --assume-yes
 fi
 
-swift build -c release --product gh-inbox
+# Runs a command, dropping its stderr lines that match a pattern: noise that
+# is expected on every build. stdout is untouched, so progress stays live.
+without() {
+	local pattern="$1"
+	shift
+	{ "$@" 2>&1 >&3 | sed "\\|$pattern|d" >&2; } 3>&1
+}
+
+# SwiftPM guesses test-framework paths the Command Line Tools don't have.
+without "ld: warning: search path '/Library/Developer/CommandLineTools/Developer/[^']*' not found" \
+	swift build -c release --product gh-inbox
 binary="$(swift build -c release --show-bin-path)/gh-inbox"
 target="$root/dist/GhInbox.app"
 # Assembled beside the target and swapped in once signed, so a failed build
@@ -69,7 +79,8 @@ cp "$root/assets/icon.png" "$iconset/icon_512x512.png"
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$iconset")"
 
-codesign --force --options runtime --sign - "$app"
+# The linker's ad-hoc signature is replaced on purpose, for the hardened runtime.
+without ": replacing existing signature\$" codesign --force --options runtime --sign - "$app"
 codesign --verify --strict "$app"
 rm -rf "$staging/old"
 if [ -e "$target" ]; then

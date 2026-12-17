@@ -390,6 +390,7 @@ final class CountBadge: NSView {
   private let field = label(size: 11, weight: .medium)
   private var dim = false
   private static let padding = NSSize(width: 7, height: 1)
+  private static let dimAlpha: CGFloat = 12 / 255
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -427,7 +428,9 @@ final class CountBadge: NSView {
 
   override func updateLayer() {
     layer?.cornerRadius = bounds.height / 2
-    layer?.backgroundColor = (dim ? NSColor.quinaryLabel : NSColor.quaternaryLabelColor).cgColor
+    // Not quinaryLabelColor: its Swift name differs between SDKs.
+    let fill = dim ? NSColor.labelColor.withAlphaComponent(Self.dimAlpha) : .quaternaryLabelColor
+    layer?.backgroundColor = fill.cgColor
   }
 }
 
