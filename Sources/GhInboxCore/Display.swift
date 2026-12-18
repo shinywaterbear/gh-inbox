@@ -371,6 +371,12 @@ func itemRow(_ item: Item, check: CheckView?, multiOwner: Bool, viewer: String?,
   let author = item.author == viewer ? "" : item.author
   let updated = date(item.updatedAt).map { localTime($0, now: now) } ?? item.updatedAt
   let place = "\(item.repository.nameWithOwner) #\(item.number)"
+  let reference =
+    item.isWorkflowRun
+    ? "\(item.repository.nameWithOwner) run \(item.number)"
+    : item.alert != nil
+      ? "\(item.repository.nameWithOwner) alert \(item.number)"
+      : "\(item.repository.nameWithOwner)#\(item.number)"
   // The route too: a narrow row may have no room to show it.
   let toolTip =
     "\(item.title)\n\(place) · updated \(updated)"
@@ -381,7 +387,7 @@ func itemRow(_ item: Item, check: CheckView?, multiOwner: Bool, viewer: String?,
   ]
   return ItemRow(
     url: item.url, owner: multiOwner ? String(item.owner) : nil, repo: item.repository.name,
-    number: item.number, reference: "\(item.repository.nameWithOwner)#\(item.number)",
+    number: item.number, reference: reference,
     title: item.title, kind: kind, dot: dot, showsBadge: true, route: route, author: author,
     age: age(item.updatedAt, now: now) ?? "", toolTip: toolTip,
     accessibilityLabel: spoken.compactMap { $0 }.joined(separator: ", "))
@@ -433,12 +439,15 @@ public struct Header: Sendable, Equatable {
 
 /// Counts each item shown in any queue once.
 public func header(_ inbox: Inbox, now: Now) -> Header {
-  var (prs, drafts, issues) = (0, 0, 0)
+  var (prs, drafts, issues, runs, stuck, alerts) = (0, 0, 0, 0, 0, 0)
   for (section, shown) in zip(inbox.sections, inbox.visible()) {
     for index in shown {
       switch Kind(section.items[index]) {
       case .draft: drafts += 1
       case .issue: issues += 1
+      case .workflowRun: runs += 1
+      case .stuck: stuck += 1
+      case .alert: alerts += 1
       case .pullRequest, .approved, .changes: prs += 1
       }
     }
@@ -452,6 +461,9 @@ public func header(_ inbox: Inbox, now: Now) -> Header {
     let draftNote = drafts > 0 ? " (\(counted(drafts, "draft")))" : ""
     summary.append(counted(prs + drafts, "PR") + draftNote)
     summary.append(counted(issues, "issue"))
+    if runs > 0 { summary.append(counted(runs, "broken build")) }
+    if stuck > 0 { summary.append(counted(stuck, "stuck Dependabot PR")) }
+    if alerts > 0 { summary.append(counted(alerts, "unfixed security alert")) }
     if busy {
       summary.append("refreshing…")
     } else if let updated = inbox.updated {
@@ -590,9 +602,23 @@ public func changes(from old: [RowModel], to new: [RowModel]) -> RowChanges {
 }
 
 public enum Kind: Sendable, Equatable {
-  case issue, draft, approved, changes, pullRequest
+  case issue, draft, approved, changes, pullRequest, workflowRun
+  case stuck(Stuck)
+  case alert(Alert)
 
   public init(_ item: Item) {
+    if item.isWorkflowRun {
+      self = .workflowRun
+      return
+    }
+    if let alert = item.alert {
+      self = .alert(alert)
+      return
+    }
+    if let stuck = item.stuck {
+      self = .stuck(stuck)
+      return
+    }
     switch (item.isPullRequest, item.isDraft, item.review) {
     case (false, _, _): self = .issue
     case (true, true, _): self = .draft
@@ -605,7 +631,9 @@ public enum Kind: Sendable, Equatable {
   var spokenName: String {
     switch self {
     case .issue: "Issue"
-    case .draft, .approved, .changes, .pullRequest: "Pull request"
+    case .workflowRun: "Workflow run"
+    case .alert: "Security alert"
+    case .draft, .approved, .changes, .pullRequest, .stuck: "Pull request"
     }
   }
 
@@ -613,10 +641,15 @@ public enum Kind: Sendable, Equatable {
   /// the default and needs none.
   public var badge: String? {
     switch self {
-    case .issue, .pullRequest: nil
+    case .issue, .pullRequest, .workflowRun: nil
     case .draft: "Draft"
     case .approved: "Approved"
     case .changes: "Changes requested"
+    case .stuck(.conflict): "Merge conflict"
+    case .stuck(.failingChecks): "Checks failing"
+    case .stuck(.stale(let days)): "Open \(days) days"
+    case .alert(.updateFailed): "Update failed"
+    case .alert(.noFix): "No fix PR"
     }
   }
 }

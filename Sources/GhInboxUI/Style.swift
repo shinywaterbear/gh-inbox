@@ -79,7 +79,10 @@ extension Kind {
     switch self {
     case .approved: .systemGreen
     case .changes: .systemOrange
-    case .draft, .issue, .pullRequest: .secondaryLabelColor
+    case .stuck(.stale): .systemOrange
+    case .stuck: .systemRed
+    case .alert: .systemRed
+    case .draft, .issue, .pullRequest, .workflowRun: .secondaryLabelColor
     }
   }
 }

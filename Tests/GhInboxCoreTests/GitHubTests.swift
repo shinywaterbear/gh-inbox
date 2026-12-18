@@ -200,7 +200,7 @@ struct BackToMeTests {
 
 struct SectionRequestTests {
   @Test func eachSectionSendsOneSearchOfTheSizeAsked() async throws {
-    for (index, spec) in sections.enumerated() {
+    for (index, spec) in sections.enumerated() where spec.source == .search {
       let sent = try await sentQuery { _ = await $0.section(index, size: 50) }
       let query = search(index)
       #expect(sent.contains("\(spec.alias): search(query: \"\(query)\", type: ISSUE, first: 50)"))
@@ -228,7 +228,7 @@ struct SectionRequestTests {
     #expect(mine.items.count == 3)
     #expect(mine.items.dropFirst().allSatisfy { $0.isDraft }, "drafts last")
     #expect(mine.items.allSatisfy { $0.head != nil })
-    for index in sections.indices {
+    for index in sections.indices where sections[index].source == .search {
       let (section, warnings) = try await page(server.section(index))
       #expect(!section.truncated && warnings.isEmpty, "\(index)")
     }

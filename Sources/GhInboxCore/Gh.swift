@@ -24,6 +24,14 @@ public struct SectionSpec: Sendable {
   var shownIn: String?
   /// Its group's heading in a queue it shares.
   var part: String?
+  var source = Source.search
+}
+
+/// Where a section's items come from.
+enum Source: Sendable {
+  case search
+  /// The viewer's teams' repositories (`Builds`); `scope` and `qualifier` go unused.
+  case builds
 }
 
 /// Display order, which is also priority: an item shows in the first queue
@@ -68,6 +76,13 @@ public let sections: [SectionSpec] = [
     alias: "personal", key: "also-in-my-repos", name: "Also in my repos", group: "Mine",
     about: "Anything else open in repositories you own", empty: "Nothing else is open in your repos.",
     scope: "is:open", qualifier: "user:@me"),
+  // Not a search: read from the repositories the viewer's teams own (`Builds`).
+  SectionSpec(
+    alias: "builds", key: "broken-builds", name: "Broken builds", group: "Builds",
+    about:
+      "Failing default-branch workflows, stuck Dependabot PRs and Dependabot alerts no PR is fixing, in repositories your teams own",
+    empty: "Nothing is failing or unfixed in your teams' repositories.",
+    scope: "", qualifier: "", source: .builds),
 ]
 
 /// Requests through teams, hidden when the account can't be on one.
@@ -110,6 +125,8 @@ public func search(_ section: Int) -> String {
 /// as a pull-request search.
 public func searchURL(_ section: Int, host: String) -> String {
   let spec = sections[section]
+  // Its repositories span the viewer's teams, which no one page lists.
+  if spec.source == .builds { return "https://\(host)/settings/organizations" }
   let terms = spec.scope.split(separator: " ")
   let pullRequests = terms.contains("is:pr")
   let scope = terms.filter { $0 != "is:pr" }.joined(separator: " ")
@@ -162,6 +179,7 @@ func checksQuery(_ ids: [String]) -> String {
 extension GitHub {
   /// The newest `size` (at most 100) matches for `sections[section]`.
   func section(_ section: Int, size: Int, as credential: Credential) async -> SectionFetch {
+    if sections[section].source == .builds { return await builds(as: credential) }
     let alias = sections[section].alias
     let routing = sections[section].routing
     let query = sectionQuery(alias: alias, search: search(section), size: size, routing: routing)

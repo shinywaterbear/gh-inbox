@@ -56,7 +56,16 @@ struct HeadlessTests {
 
   @Test func reportsEachQueueOnceWithChecksAndCompleteness() async throws {
     let body = FileManager.default.contents(atPath: recorded)!
-    let server = FakeGitHub { _ in .reply(status: 200, headers: [:], body: body) }
+    let noTeams: JSON = [
+      "data": [
+        "viewer": ["login": "example-user", "url": "https://github.com/example-user"],
+        "memberships": ["organizations": ["nodes": []]],
+      ]
+    ]
+    let server = FakeGitHub { request in
+      // Broken builds asks which teams the viewer is on: none here.
+      request.query.contains("userLogins:") ? .json(noTeams) : .reply(status: 200, headers: [:], body: body)
+    }
     let inbox = await loadOnce(server.github(), limit: 25)
     let (json, complete) = report(inbox, queue: nil)
     #expect(complete)

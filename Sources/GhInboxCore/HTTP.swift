@@ -71,6 +71,7 @@ public struct GitHub: Sendable {
   let session: URLSession
   let credential: @Sendable () async -> Result<Credential, GhError>
   let timeout: Duration
+  let buildRepos = BuildRepoCache()
 
   public init(
     session: URLSession, timeout: Duration = .seconds(30),

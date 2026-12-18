@@ -93,15 +93,17 @@ private func drain(
   return unanswered
 }
 
-/// A full refresh where every section answers and every PR has no checks.
+/// A full refresh where every section answers and every PR has no checks;
+/// sections past `answers` find nothing.
 private func refreshWith(_ inbox: inout Inbox, _ answers: [SectionFetch], at time: Instant = now) {
   inbox.refresh()
-  let left = drain(&inbox, answers, at: time, checks: noChecks)
+  let padded = answers + Array(repeating: ok([]), count: max(0, sections.count - answers.count))
+  let left = drain(&inbox, padded, at: time, checks: noChecks)
   #expect(left.isEmpty, "every job answered")
 }
 
 private func four(_ a: SectionFetch, _ b: SectionFetch) -> [SectionFetch] {
-  [a, b, ok([]), ok([]), ok([]), ok([])]
+  [a, b] + Array(repeating: ok([]), count: sections.count - 2)
 }
 
 /// Answers the queued review fetch, and any check lookups it starts.
@@ -279,10 +281,10 @@ struct SectionStateTests {
   @Test func oneSharedFailureIsReportedOnce() {
     var inbox = Inbox()
     let down = { failed(.network("dial tcp")) }
-    refreshWith(&inbox, [down(), down(), down(), down(), down(), down()])
+    refreshWith(&inbox, Array(repeating: down(), count: sections.count))
     #expect(inbox.commonError == .network("dial tcp"))
     #expect(!inbox.anyLoaded)
-    refreshWith(&inbox, [down(), ghFailed(), down(), down(), down(), down()])
+    refreshWith(&inbox, [down(), ghFailed()] + Array(repeating: down(), count: sections.count - 2))
     #expect(inbox.commonError == nil, "different failures are shown apart")
   }
 
@@ -355,7 +357,7 @@ struct AccountTests {
     var inbox = Inbox()
     inbox.refresh()
     // The last sections free a slot, so the check lookup starts.
-    let left = drain(&inbox, [ok([pr("PR_a", "h1")]), nil, nil, nil, ok([]), ok([])])
+    let left = drain(&inbox, [ok([pr("PR_a", "h1")]), nil, nil, nil, ok([]), ok([]), ok([])])
     let check = left.first { if case .checks = $0.job { true } else { false } }!
     let theirs = Outcome.checks(ChecksFetch(identity: someoneElse(), results: [("PR_a", passing("h1"))]))
     let v4 = inbox.finish(check, theirs, now: now)
@@ -390,11 +392,11 @@ struct AccountTests {
     inbox.refresh()
     var tickets = jobs(&inbox)
     inbox.finish(tickets.removeFirst(), .section(ok([])), now: now)
-    // The last two sections take the freed slots; the next goes to membership.
-    tickets.append(inbox.nextJob()!)
-    inbox.finish(tickets.removeFirst(), .section(ok([])), now: now)
-    tickets.append(inbox.nextJob()!)
-    inbox.finish(tickets.removeFirst(), .section(ok([])), now: now)
+    // The remaining sections take the freed slots; the next goes to membership.
+    for _ in concurrency..<sections.count {
+      tickets.append(inbox.nextJob()!)
+      inbox.finish(tickets.removeFirst(), .section(ok([])), now: now)
+    }
     let membership = inbox.nextJob()!
     #expect(membership.job == .membership)
 
@@ -484,7 +486,7 @@ struct PlacementTests {
     answers[1] = ghFailed()
     _ = refreshOneByOne(&inbox, answers, [0, 1, 2, 3])
     #expect(rowsAndDots(inbox) == before)
-    #expect(inbox.sections.map { $0.error != nil } == [false, true, false, false, false, false])
+    #expect(inbox.sections.map { $0.error != nil } == [false, true, false, false, false, false, false])
   }
 
   @Test func aChangedRefreshTouchesOnlyTheChangedRows() {
